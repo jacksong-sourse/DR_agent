@@ -10,12 +10,11 @@ from __future__ import annotations
 import json
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
 
-from research_graph.client import DeepSeekClient, parse_json_model
+from research_graph.client import DeepSeekClient
 from research_graph.config import Settings
 from research_graph.models import BenchmarkQuestion, BenchmarkResult
 from research_graph.pipeline import TreeResearchPipeline
@@ -166,7 +165,7 @@ class ApplicationBenchmark:
         """流水线增强回答"""
         pipe = TreeResearchPipeline(self.settings, client=self.client)
         answered, summary = pipe.run(question)
-        stats = pipe._collect_tree_stats()
+        stats = pipe.collect_tree_stats()
         return summary, stats
 
     def _judge_answer(self, question: str, answer: str, reference: str = "") -> JudgeScore:

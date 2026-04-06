@@ -522,11 +522,15 @@ class TreeResearchPipeline:
             node.state = TreeNodeState.COMPLETED
             return
 
-        # 步骤 1：知识评估
-        node.state = TreeNodeState.ASSESSING
-        context = self._build_sibling_context(node)
-        assessment = self._assess(node.question, context)
-        node.knowledge_level = assessment.level
+        # 步骤 1：知识评估（如果父节点已预评估过则复用结果，避免重复 API 调用）
+        if getattr(node, '_pre_assessed', False):
+            assessment = node._assessment_result  # type: ignore[attr-defined]
+            context = self._build_sibling_context(node)
+        else:
+            node.state = TreeNodeState.ASSESSING
+            context = self._build_sibling_context(node)
+            assessment = self._assess(node.question, context)
+            node.knowledge_level = assessment.level
 
         # 步骤 2：已知 → 直接回答
         if assessment.level == KnowledgeLevel.KNOWN or assessment.direct_answer_possible:
@@ -585,13 +589,16 @@ class TreeResearchPipeline:
         known_children: list[TreeNode] = []
         unknown_children: list[TreeNode] = []
 
-        # 先快速评估所有子节点
+        # 先快速评估所有子节点，分为已知和未知
         for child in child_nodes:
             child.state = TreeNodeState.ASSESSING
             child_ctx = self._build_sibling_context(child)
             try:
                 child_assessment = self._assess(child.question, child_ctx)
                 child.knowledge_level = child_assessment.level
+                # 标记是否可直接回答，避免 _solve_node 中重复评估
+                child._pre_assessed = True  # type: ignore[attr-defined]
+                child._assessment_result = child_assessment  # type: ignore[attr-defined]
                 if child_assessment.level == KnowledgeLevel.KNOWN or child_assessment.direct_answer_possible:
                     known_children.append(child)
                 else:
@@ -612,7 +619,6 @@ class TreeResearchPipeline:
                 logger.exception("求解子节点失败: %s", child.question[:60])
                 child.state = TreeNodeState.FAILED
                 child.direct_answer = f"（求解失败：{child.question}）"
-                child.state = TreeNodeState.COMPLETED
 
         # 步骤 5：自底向上综合
         node.state = TreeNodeState.SYNTHESIZING
@@ -657,14 +663,13 @@ class TreeResearchPipeline:
                     fut.result()
                 except Exception:
                     logger.exception("并行回答失败: %s", child.question[:60])
-                    child.state = TreeNodeState.FAILED
                     child.direct_answer = f"（回答失败：{child.question}）"
-                    child.state = TreeNodeState.COMPLETED
+                    child.state = TreeNodeState.FAILED
 
     # ── 收集统计 ──
 
-    def _collect_tree_stats(self) -> dict:
-        """收集树的统计信息"""
+    def collect_tree_stats(self) -> dict:
+        """收集树的统计信息（公开接口，供 benchmark 等外部模块使用）"""
         max_depth = 0
         leaf_count = 0
         known_count = 0
@@ -751,7 +756,7 @@ class TreeResearchPipeline:
         self.manifest.summary = summary
 
         # 保存树统计
-        tree_stats = self._collect_tree_stats()
+        tree_stats = self.collect_tree_stats()
         self.manifest.settings_snapshot["tree_stats"] = tree_stats
 
         self.manifest.finished_at = datetime.now(timezone.utc).isoformat()
