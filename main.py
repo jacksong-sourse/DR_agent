@@ -22,7 +22,7 @@ from rich.rule import Rule
 from rich.theme import Theme
 
 from research_graph.config import Settings
-from research_graph.pipeline import ResearchPipeline
+from research_graph.pipeline import ResearchPipeline, TreeResearchPipeline
 
 
 def _app_base_dir() -> Path:
@@ -178,12 +178,26 @@ def main() -> int:
         return 2
 
     out_dir = Path(out_dir)
-    pipe = ResearchPipeline(settings)
+    use_tree = Confirm.ask(
+        "\n[bold]是否使用完整「未知→已知」递归拆解流水线？[/]（推荐）",
+        default=True,
+    )
 
-    console.print()
-    console.print(Rule("[bold cyan]运行流水线[/]", style="cyan"))
-    with console.status("[bold green]拆解 → 验证 → 并行回答 → 总结…[/]", spinner="dots"):
-        answered, summary = pipe.run(question, out_dir=out_dir)
+    if use_tree:
+        pipe = TreeResearchPipeline(settings)
+        console.print()
+        console.print(Rule("[bold cyan]运行「未知→已知」递归拆解流水线[/]", style="cyan"))
+        with console.status(
+            "[bold green]评估 → 拆解未知 → 回答已知 → 自底向上综合…[/]",
+            spinner="dots",
+        ):
+            answered, summary = pipe.run(question, out_dir=out_dir)
+    else:
+        pipe = ResearchPipeline(settings)
+        console.print()
+        console.print(Rule("[bold cyan]运行流水线[/]", style="cyan"))
+        with console.status("[bold green]拆解 → 验证 → 并行回答 → 总结…[/]", spinner="dots"):
+            answered, summary = pipe.run(question, out_dir=out_dir)
 
     console.print(f"\n[ok]完成 · 叶子问题数：[bold]{len(answered)}[/][/]\n")
     console.print(Rule("[title]总结[/]", style="bright_magenta"))
