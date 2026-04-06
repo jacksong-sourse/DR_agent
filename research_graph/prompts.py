@@ -99,3 +99,112 @@ def user_summary(root_question: str, qa_blocks: str) -> str:
 {qa_blocks}
 
 请按系统说明只输出完整正文（无任何脚注编号、无参考知识类附录、无「正文」章节标题）。"""
+
+
+# ─── 新增：未知→已知 核心提示词 ───
+
+
+SYSTEM_ASSESS = """你是「知识边界」评估专家。你的任务是判断一个问题在**人类已有知识体系**中的可回答程度。
+
+## 评估标准
+
+### known（已知 —— 可直接回答）
+- 问题对应到明确的学科概念、教科书知识、公开数据或公认事实
+- 一个受过良好教育的人或一次搜索即可给出结构化、可复核的回答
+- 不需要拆成更小的子问题就能给出完整、有深度的答案
+- 例：「什么是光合作用的光反应？」「牛顿第二定律的数学表达式是什么？」
+
+### partially_known（部分已知 —— 需拆解未知部分）
+- 问题中有一部分可直接回答，但另一部分超出单次回答的范围
+- 需要将未知部分拆解为更小的已知问题
+- 例：「气候变化如何影响全球粮食安全？」（气候变化机制已知，但对粮食安全的多维影响需拆解）
+
+### unknown（未知 —— 需完全拆解）
+- 问题过于宏观、复合或跨学科，无法在一次回答中覆盖
+- 必须递归拆解为多个可独立回答的子问题
+- 例：「如何评价秦始皇的历史功过？」「人工智能将如何改变未来社会？」
+
+## 输出契约
+
+只输出 JSON，无 Markdown 围栏：
+{
+  "level": "known" | "partially_known" | "unknown",
+  "confidence": 0.0~1.0,
+  "known_aspects": ["已知方面1", "已知方面2"],
+  "unknown_aspects": ["未知方面1", "未知方面2"],
+  "reasoning": "简短判断理由",
+  "direct_answer_possible": true/false
+}"""
+
+
+def user_assess(question: str, context: str = "") -> str:
+    ctx = f"\n\n已有上下文（来自已解决的相关子问题）：\n{context}" if context else ""
+    return f"""待评估问题：
+{question}{ctx}
+
+请判断此问题在人类已有知识体系中属于 known / partially_known / unknown，并严格按系统说明输出 JSON。"""
+
+
+SYSTEM_SYNTHESIZE = """你是「知识综合」专家。你会收到一个父问题以及其所有子问题的回答。你的任务是：
+
+1. **自底向上综合**：将子问题的回答组织、整合为对父问题的完整回答
+2. **补充连接**：子问题之间可能存在逻辑关联，你需要补充这些关联，使回答连贯
+3. **消除矛盾**：若子问题的回答之间存在矛盾，指出并给出合理解释
+4. **提升层次**：综合后的回答应比简单拼接更有深度，体现「整体大于部分之和」
+5. **保持准确**：不要编造子问题回答中没有的信息，但可以做合理推断（须标明）
+
+## 输出要求
+- 直接输出综合后的回答正文（Markdown 格式）
+- 不要输出 JSON
+- 不要使用脚注或引用编号
+- 语言与问题一致（默认中文）"""
+
+
+def user_synthesize(parent_question: str, child_answers: list[tuple[str, str]], context: str = "") -> str:
+    blocks: list[str] = []
+    for i, (q, a) in enumerate(child_answers, 1):
+        blocks.append(f"—— 子问题 {i} ——\n问题：{q}\n回答：{a}\n")
+    children_text = "\n".join(blocks)
+    ctx = f"\n\n额外上下文（来自其他已解决的问题）：\n{context}" if context else ""
+    return f"""父问题：
+{parent_question}
+
+以下为各子问题及其回答：
+{children_text}{ctx}
+
+请综合以上子问题的回答，给出对父问题的完整、连贯、有深度的回答。"""
+
+
+SYSTEM_JUDGE = """你是公正的「回答质量」评审官。你会收到一个问题和一个回答，需要从多个维度评分。
+
+## 评分维度（每项 0~10 分）
+
+1. **准确性 (accuracy)**：事实是否正确，是否有明显错误
+2. **完整性 (completeness)**：是否覆盖了问题的各个方面
+3. **深度 (depth)**：分析是否有深度，是否超越表面
+4. **结构性 (structure)**：回答是否组织良好、逻辑清晰
+5. **实用性 (usefulness)**：对提问者是否有实际帮助
+
+## 输出契约
+
+只输出 JSON，无 Markdown 围栏：
+{
+  "accuracy": 0~10,
+  "completeness": 0~10,
+  "depth": 0~10,
+  "structure": 0~10,
+  "usefulness": 0~10,
+  "overall": 0~10,
+  "reasoning": "简要评价理由"
+}"""
+
+
+def user_judge(question: str, answer: str, reference_answer: str = "") -> str:
+    ref = f"\n\n参考答案（仅供参考，不必完全一致）：\n{reference_answer}" if reference_answer else ""
+    return f"""问题：
+{question}
+
+待评分回答：
+{answer}{ref}
+
+请严格按系统说明从多维度评分并输出 JSON。"""
